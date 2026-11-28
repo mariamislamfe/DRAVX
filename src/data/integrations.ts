@@ -10,6 +10,8 @@ export type IntegrationField = {
   label: string;
   /** Hidden in the form and never sent back to the browser once saved. */
   secret?: boolean;
+  /** Not needed to switch the integration on. */
+  optional?: boolean;
   placeholder?: string;
 };
 
@@ -61,9 +63,20 @@ export const INTEGRATIONS: IntegrationProvider[] = [
     id: "jt",
     kind: "shipping",
     name: "J&T Express",
-    blurb: "Express parcel delivery.",
+    blurb: "Express parcel delivery with COD. Send orders straight from the order page.",
     docs: "https://www.jtexpress-eg.com",
-    fields: [{ key: "customerCode", label: "Customer code" }, { key: "apiAccount", label: "API account" }, { key: "privateKey", label: "Private key", secret: true }],
+    fields: [
+      { key: "apiAccount", label: "API account" },
+      { key: "privateKey", label: "Private key", secret: true },
+      { key: "customerCode", label: "Customer code" },
+      { key: "password", label: "Customer password", secret: true },
+      { key: "senderName", label: "Sender name (your store)" },
+      { key: "senderPhone", label: "Sender phone" },
+      { key: "senderProv", label: "Sender governorate", placeholder: "Cairo" },
+      { key: "senderCity", label: "Sender city / district", placeholder: "Nasr City" },
+      { key: "senderAddress", label: "Pickup address" },
+      { key: "baseUrl", label: "API URL (optional)", optional: true, placeholder: "https://openapi.jtjms-eg.com/webopenplatformapi/api" },
+    ],
   },
   /* --- payment gateways --- */
   {

@@ -164,6 +164,18 @@ export type Customer = {
   notes?: string;
 };
 
+export type Shipment = {
+  courier: "jt";
+  /** Our reference sent to the courier (unique per attempt). */
+  txlogisticId: string;
+  /** Courier waybill / tracking number. */
+  billCode: string;
+  sortingCode?: string;
+  cod: number;
+  createdAt: string;
+  cancelledAt?: string;
+};
+
 export type Order = {
   id: string;
   number: string; // human readable, e.g. DRX-1004
@@ -181,6 +193,8 @@ export type Order = {
   /** Tracked stock was put back when the order was cancelled. */
   restocked?: boolean;
   adminNote?: string;
+  /** Courier shipment created from the order page. */
+  shipment?: Shipment;
   history: { at: string; status: OrderStatus }[];
 };
 

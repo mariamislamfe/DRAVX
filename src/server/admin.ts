@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { mutate } from "./db";
+import { mutate, readDB } from "./db";
+import { JtError, jtCancelOrder, jtCreateOrder, jtTrack, type JtConfig, type JtScan } from "./jt";
 import { MIN_PASSWORD, checkPassword, endSession, hashPassword, requireAdmin, startSession } from "./auth";
 import { SIZES, WORLD_IDS, adjustStock, syncSoldOut, type ImageKind, type Product, type ProductColor, type Size } from "@/data/products";
 import {
@@ -588,7 +589,7 @@ export async function saveIntegration(id: string, _: unknown, form: FormData): P
       fields[f.key] = f.secret && !v ? prev[f.key] ?? "" : v;
     }
     const enabled = form.get("enabled") === "on";
-    const missing = provider.fields.find((f) => f.key !== "mode" && !fields[f.key]);
+    const missing = provider.fields.find((f) => f.key !== "mode" && !f.optional && !fields[f.key]);
     if (enabled && missing) return { error: `${missing.label} is needed to switch ${provider.name} on.` };
     db.integrations[id] = { enabled, fields, updatedAt: new Date().toISOString() };
     return { saved: true };
@@ -718,4 +719,110 @@ export async function saveText(_: unknown, form: FormData): Promise<{ saved?: bo
   });
   refresh();
   return { saved: true };
+}
+
+/* ------------------------------------------------------------------ */
+/* J&T Express shipments                                               */
+/* ------------------------------------------------------------------ */
+
+type ShipResult = { error?: string; ok?: boolean };
+const jtInFlight = new Set<string>(); // orders with a courier call in flight (double-click guard)
+
+async function jtConfig(): Promise<JtConfig | null> {
+  const db = await readDB();
+  const st = db.integrations.jt;
+  if (!st?.enabled) return null;
+  const f = st.fields;
+  return { apiAccount: f.apiAccount, privateKey: f.privateKey, customerCode: f.customerCode, password: f.password, baseUrl: f.baseUrl };
+}
+
+export async function shipWithJT(id: string, _: unknown, form: FormData): Promise<ShipResult> {
+  await requireAdmin();
+  const db = await readDB();
+  const st = db.integrations.jt;
+  const cfg = await jtConfig();
+  if (!st || !cfg) return { error: "Connect J&T Express in Integrations first." };
+  const o = db.orders.find((x) => x.id === id);
+  if (!o) return { error: "Order not found." };
+  if (o.status === "cancelled") return { error: "This order is cancelled." };
+  if (o.shipment && !o.shipment.cancelledAt) return { error: `Already sent to J&T (${o.shipment.billCode}).` };
+  if (jtInFlight.has(id)) return { error: "Already sending…" };
+
+  const prov = str(form.get("prov"), 60);
+  const city = str(form.get("city"), 60);
+  const area = str(form.get("area"), 60);
+  const address = str(form.get("address"), 300);
+  const weightKg = num(form.get("weight"), 0.1, 50);
+  const pieces = Math.round(num(form.get("pieces"), 1, 20));
+  if (!prov || !city) return { error: "Governorate and city are needed." };
+  if (address.length < 6) return { error: "Address is too short." };
+
+  // the amount to collect comes from the saved order, never from the form
+  const cod = (o.payment ?? "cod") === "cod" ? o.total : 0;
+  const attempt = o.shipment ? `-${Date.now().toString(36)}` : "";
+  const txlogisticId = `${o.number}${attempt}`;
+  const f = st.fields;
+
+  jtInFlight.add(id);
+  try {
+    const res = await jtCreateOrder(cfg, {
+      txlogisticId,
+      sender: { name: f.senderName, mobile: f.senderPhone, prov: f.senderProv, city: f.senderCity, address: f.senderAddress },
+      receiver: { name: o.customer.name, mobile: o.customer.phone.replace(/[^\d+]/g, ""), prov, city, area, address },
+      cod,
+      weightKg,
+      pieces,
+      items: o.items.map((it) => ({ name: [it.name, it.colorName, it.size].filter(Boolean).join(" "), qty: it.qty, price: it.unitPrice })),
+      remark: o.customer.notes,
+    });
+    await mutate((d) => {
+      const x = d.orders.find((y) => y.id === id);
+      if (!x) return;
+      const now = new Date().toISOString();
+      x.shipment = { courier: "jt", txlogisticId, billCode: res.billCode, sortingCode: res.sortingCode, cod, createdAt: now };
+      if (x.status !== "shipped" && x.status !== "delivered") {
+        x.status = "shipped";
+        x.history.push({ at: now, status: "shipped" });
+      }
+      x.updatedAt = now;
+    });
+  } catch (e) {
+    return { error: e instanceof JtError ? e.message : "Could not send to J&T." };
+  } finally {
+    jtInFlight.delete(id);
+  }
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+export async function cancelJTShipment(id: string): Promise<ShipResult> {
+  await requireAdmin();
+  const cfg = await jtConfig();
+  if (!cfg) return { error: "J&T Express is not connected." };
+  const o = (await readDB()).orders.find((x) => x.id === id);
+  if (!o?.shipment || o.shipment.cancelledAt) return { error: "No active J&T shipment." };
+  try {
+    await jtCancelOrder(cfg, o.shipment.txlogisticId, "Cancelled by merchant");
+  } catch (e) {
+    return { error: e instanceof JtError ? e.message : "Could not cancel with J&T." };
+  }
+  await mutate((d) => {
+    const x = d.orders.find((y) => y.id === id);
+    if (x?.shipment) x.shipment.cancelledAt = new Date().toISOString();
+  });
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+export async function trackJTShipment(id: string): Promise<{ error?: string; scans?: JtScan[] }> {
+  await requireAdmin();
+  const cfg = await jtConfig();
+  if (!cfg) return { error: "J&T Express is not connected." };
+  const o = (await readDB()).orders.find((x) => x.id === id);
+  if (!o?.shipment) return { error: "No J&T shipment." };
+  try {
+    return { scans: await jtTrack(cfg, o.shipment.billCode) };
+  } catch (e) {
+    return { error: e instanceof JtError ? e.message : "Could not reach J&T." };
+  }
 }

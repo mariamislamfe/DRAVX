@@ -6,6 +6,7 @@ import { formatPrice } from "@/config/brand";
 import { ORDER_STATUSES, PAYMENT_LABEL, STATUS_LABEL, type CustomDesign, type OrderItem } from "@/data/schema";
 import { StatusPill, fmtDate } from "@/components/admin/bits";
 import { ConfirmButton, PrintButton } from "@/components/admin/ClientBits";
+import { JtShipCard } from "@/components/admin/JtShipCard";
 import styles from "@/components/admin/Admin.module.css";
 
 export const metadata = { title: "Order" };
@@ -109,6 +110,19 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </dd>
             </dl>
           </section>
+
+          {o.status !== "cancelled" || o.shipment ? (
+            <JtShipCard
+              orderId={o.id}
+              shipment={o.shipment}
+              prov={o.customer.city.includes(" · ") ? o.customer.city.split(" · ")[0] : ""}
+              city={o.customer.city.includes(" · ") ? o.customer.city.split(" · ").slice(1).join(" ") : o.customer.city}
+              address={o.customer.address}
+              pieces={o.items.reduce((s, it) => s + it.qty, 0)}
+              codLabel={(o.payment ?? "cod") === "cod" ? formatPrice(o.total) : "nothing (paid online)"}
+              canShip={!!db.integrations.jt?.enabled}
+            />
+          ) : null}
 
           <section className={`${styles.card} ${styles.noPrint}`}>
             <h2>Update</h2>
