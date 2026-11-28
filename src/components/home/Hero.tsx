@@ -1,5 +1,6 @@
 "use client";
 
+import { WasPrice } from "@/components/product/WasPrice";
 import { useRef } from "react";
 import { gsap, useGSAP, prefersReducedMotion } from "@/lib/gsap";
 import { useOnReady } from "@/lib/useReady";
@@ -155,7 +156,10 @@ export function Hero() {
           >
             <span className={styles.tagInfo}>
               <span className={`${styles.tagName} display`}>{p.shortName}</span>
-              <span className="mono">{formatPrice(p.price)}</span>
+              <span className="mono">
+                {formatPrice(p.price)}
+                <WasPrice product={p} />
+              </span>
             </span>
             <span className={`${styles.tagCta} mono`}>
               <span className={styles.ctaWord}>{t("hero.shop")}&nbsp;</span>→

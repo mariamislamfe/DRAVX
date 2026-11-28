@@ -52,7 +52,9 @@ export type Product = {
   name: string;
   shortName: string;
   world: World;
-  price: number; // PLACEHOLDER pricing
+  price: number; // what the customer pays
+  /** "Before sale" price, shown crossed out. Only used when higher than `price`. */
+  compareAtPrice?: number;
   /** Default colour (mirrors colors[0] when the product has several). */
   colorName: string;
   colorHex: string;
@@ -264,4 +266,11 @@ export function pickProduct(products: Product[], slug: string | undefined, fallb
 /** The flagship product for a world, falling back to anything available. */
 export function byWorld(products: Product[], w: World): Product | undefined {
   return products.find((p) => p.world === w) ?? products[0];
+}
+
+/** The crossed-out "before sale" price, when the product is on sale. */
+export function salePrice(p: Pick<Product, "price" | "compareAtPrice">) {
+  const was = p.compareAtPrice ?? 0;
+  if (!(was > p.price)) return undefined;
+  return { was, percentOff: Math.round((1 - p.price / was) * 100) };
 }

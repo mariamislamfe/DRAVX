@@ -71,7 +71,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       <div className={styles.muted}>/{p.slug}</div>
                     </td>
                     <td data-label="Category">{catName(p.categoryId)}</td>
-                    <td data-label="Price">{formatPrice(p.price)}</td>
+                    <td data-label="Price">
+                      {formatPrice(p.price)}
+                      {p.compareAtPrice && p.compareAtPrice > p.price ? (
+                        <div className={styles.muted}>
+                          <s>{formatPrice(p.compareAtPrice)}</s>
+                        </div>
+                      ) : null}
+                    </td>
                     <td data-label="Stock">
                       {out === 0 ? (
                         <span className={styles.muted}>All sizes</span>

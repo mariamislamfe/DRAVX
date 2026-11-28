@@ -1,5 +1,6 @@
 "use client";
 
+import { WasPrice } from "@/components/product/WasPrice";
 import { useRef } from "react";
 import { gsap, useGSAP } from "@/lib/gsap";
 import type { Product } from "@/data/products";
@@ -60,7 +61,10 @@ export function BackPrints() {
             </div>
             <div className={styles.info}>
               <span className={`${styles.name} display`}>{it.label}</span>
-              <span className="mono">{formatPrice(it.product.price)}</span>
+              <span className="mono">
+                {formatPrice(it.product.price)}
+                <WasPrice product={it.product} />
+              </span>
             </div>
           </TransitionLink>
         ))}

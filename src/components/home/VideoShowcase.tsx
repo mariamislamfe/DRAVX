@@ -1,5 +1,6 @@
 "use client";
 
+import { WasPrice } from "@/components/product/WasPrice";
 import { useEffect, useRef, useState } from "react";
 import { gsap, useGSAP, prefersReducedMotion } from "@/lib/gsap";
 import { useCatalog, useText } from "@/lib/catalog";
@@ -162,7 +163,10 @@ export function VideoShowcase({ id, video: v }: { id: string; video: HomeVideo }
                   </span>
                   <span className={styles.productInfo}>
                     <span className="display">{p.shortName}</span>
-                    <span className="mono">{formatPrice(p.price)}</span>
+                    <span className="mono">
+                      {formatPrice(p.price)}
+                      <WasPrice product={p} />
+                    </span>
                   </span>
                   <span className={styles.arrow} aria-hidden="true">
                     →

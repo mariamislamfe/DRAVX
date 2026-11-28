@@ -1,5 +1,6 @@
 "use client";
 
+import { WasPrice } from "@/components/product/WasPrice";
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "@/lib/gsap";
 import { useCart } from "@/lib/store";
@@ -67,7 +68,7 @@ export function ProductCard({ product, index = 0, priority, compact }: { product
         data-flipped={flipped ? "1" : undefined}
         transition={productTransition(product)}
         data-cursor="View"
-        aria-label={`${product.name}, ${formatPrice(product.price)}`}
+        aria-label={`${product.name}, ${formatPrice(product.price)}${product.compareAtPrice && product.compareAtPrice > product.price ? `, was ${formatPrice(product.compareAtPrice)}` : ""}`}
       >
         <div className={styles.layer}>
           <ProductVisual product={product} kind="front" priority={priority} sizes="(max-width: 700px) 100vw, 45vw" />
@@ -105,7 +106,10 @@ export function ProductCard({ product, index = 0, priority, compact }: { product
             {product.printVariants?.length ? ` · ${t("card.prints", { n: product.printVariants.length })}` : ""}
           </p>
         </div>
-        <p className={`${styles.price} display`}>{formatPrice(product.price)}</p>
+        <p className={`${styles.price} display`}>
+          {formatPrice(product.price)}
+          <WasPrice product={product} />
+        </p>
       </div>
 
       <div className={styles.quick} role="group" aria-label={`Quick add ${product.name}`}>

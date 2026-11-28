@@ -1,5 +1,6 @@
 "use client";
 
+import { WasPrice } from "@/components/product/WasPrice";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { gsap } from "@/lib/gsap";
 import { useCart, useUI } from "@/lib/store";
@@ -141,7 +142,10 @@ export function BuyPanel({ product, variant, onVariant, color, onColor }: Props)
           {product.name}
         </h1>
         <div className={styles.priceRow} data-buy>
-          <p className={`${styles.price} display`}>{formatPrice(product.price)}</p>
+          <p className={`${styles.price} display`}>
+            {formatPrice(product.price)}
+            <WasPrice product={product} off={(n) => t("pdp.off", { n })} />
+          </p>
           <p className={`${styles.priceNote} mono`}>{t("pdp.priceNote")}</p>
         </div>
         <p className={styles.tagline} data-buy>

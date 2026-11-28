@@ -157,6 +157,8 @@ export async function saveProduct(input: Product & { originalSlug?: string }): P
   const slug = slugify(str(input.slug, 80) || name);
   if (!slug) return { ok: false, error: "Slug needs letters or numbers." };
   const price = num(input.price, 0, 1e6);
+  const compareAt = num(input.compareAtPrice, 0, 1e6);
+  if (compareAt && compareAt <= price) return { ok: false, error: "The before-sale price must be higher than the price." };
   const productSizes = sizes(input.sizes);
   if (!productSizes.length) return { ok: false, error: "Pick at least one size." };
 
@@ -183,6 +185,7 @@ export async function saveProduct(input: Product & { originalSlug?: string }): P
     shortName: str(input.shortName, 60) || name,
     world: WORLD_IDS.includes(input.world) ? input.world : "nightshift",
     price,
+    compareAtPrice: compareAt || undefined,
     // the first colour is the default the rest of the store shows
     colorName: colors[0]?.name ?? str(input.colorName, 60),
     colorHex: colors[0]?.hex ?? hex(input.colorHex, "#111111"),

@@ -109,6 +109,7 @@ export const TEXT_GROUPS: TextGroup[] = [
     fields: [
       f("pdp.shop", "Breadcrumb: shop", "Shop"),
       f("pdp.priceNote", "Under the price", "Shipping at checkout · cash on delivery"),
+      f("pdp.off", "Sale chip next to the price", "-{n}%"),
       f("pdp.colour", "Colour label", "Colour"),
       f("pdp.print", "Back print label", "Back print"),
       f("pdp.size", "Size label", "Size"),

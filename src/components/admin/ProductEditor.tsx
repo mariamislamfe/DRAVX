@@ -408,6 +408,25 @@ export function ProductEditor({ initial, categories, isNew }: { initial: Product
               <label className={styles.field}>
                 <span>Price</span>
                 <input type="number" min={0} step="0.01" value={p.price} onChange={(e) => set({ price: Number(e.target.value) })} required />
+                <small>What the customer pays</small>
+              </label>
+              <label className={styles.field}>
+                <span>Before-sale price (optional)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={p.compareAtPrice ?? ""}
+                  onChange={(e) => set({ compareAtPrice: e.target.value === "" ? undefined : Number(e.target.value) })}
+                  placeholder="e.g. 1200"
+                />
+                <small>
+                  {p.compareAtPrice && p.compareAtPrice > p.price
+                    ? `Shown crossed out · ${Math.round((1 - p.price / p.compareAtPrice) * 100)}% off`
+                    : p.compareAtPrice
+                      ? "Must be higher than the price to show"
+                      : "Leave empty when the product isn't on sale"}
+                </small>
               </label>
               <label className={styles.field}>
                 <span>URL</span>
