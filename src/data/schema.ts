@@ -162,15 +162,16 @@ export type Customer = {
   city: string;
   address: string;
   notes?: string;
+  /** Picked from Bosta's own lists at checkout, so the order can be shipped in one click. */
+  bostaCityId?: string;
+  bostaDistrictId?: string;
 };
 
 export type Shipment = {
-  courier: "jt";
-  /** Our reference sent to the courier (unique per attempt). */
-  txlogisticId: string;
-  /** Courier waybill / tracking number. */
-  billCode: string;
-  sortingCode?: string;
+  courier: "bosta";
+  /** Courier tracking number (also used to cancel and track). */
+  trackingNumber: string;
+  deliveryId?: string;
   cod: number;
   createdAt: string;
   cancelledAt?: string;
@@ -450,6 +451,8 @@ export type Catalog = {
   categories: Category[];
   templates: CustomTemplate[];
   settings: Settings;
+  /** Checkout asks for governorate and area from Bosta's lists. */
+  bostaPlaces?: boolean;
 };
 
 export function templatePrice(t: CustomTemplate, sides: Side[]) {

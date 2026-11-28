@@ -33,9 +33,13 @@ export const INTEGRATIONS: IntegrationProvider[] = [
     id: "bosta",
     kind: "shipping",
     name: "Bosta",
-    blurb: "Door-to-door delivery and cash collection across Egypt.",
     docs: "https://business.bosta.co",
-    fields: [{ key: "apiKey", label: "API key", secret: true }, { key: "pickupLocationId", label: "Pickup location ID" }, env],
+    blurb: "Door-to-door delivery and cash collection across Egypt. Send orders straight from the order page.",
+    fields: [
+      { key: "apiKey", label: "API key", secret: true },
+      { key: "pickupLocationId", label: "Pickup location ID (optional, default location if empty)", optional: true },
+      { key: "mode", label: "Mode", placeholder: "live (or test for Bosta staging)", optional: true },
+    ],
   },
   {
     id: "aramex",
@@ -58,25 +62,6 @@ export const INTEGRATIONS: IntegrationProvider[] = [
     blurb: "E-commerce delivery with COD in Egypt and North Africa.",
     docs: "https://mylerz.com",
     fields: [{ key: "username", label: "Username" }, { key: "password", label: "Password", secret: true }, env],
-  },
-  {
-    id: "jt",
-    kind: "shipping",
-    name: "J&T Express",
-    blurb: "Express parcel delivery with COD. Send orders straight from the order page.",
-    docs: "https://www.jtexpress-eg.com",
-    fields: [
-      { key: "apiAccount", label: "API account" },
-      { key: "privateKey", label: "Private key", secret: true },
-      { key: "customerCode", label: "Customer code" },
-      { key: "password", label: "Customer password", secret: true },
-      { key: "senderName", label: "Sender name (your store)" },
-      { key: "senderPhone", label: "Sender phone" },
-      { key: "senderProv", label: "Sender governorate", placeholder: "Cairo" },
-      { key: "senderCity", label: "Sender city / district", placeholder: "Nasr City" },
-      { key: "senderAddress", label: "Pickup address" },
-      { key: "baseUrl", label: "API URL (optional)", optional: true, placeholder: "https://openapi.jtjms-eg.com/webopenplatformapi/api" },
-    ],
   },
   /* --- payment gateways --- */
   {

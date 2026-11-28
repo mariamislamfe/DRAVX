@@ -16,6 +16,7 @@ import {
   type PaymentMethod,
 } from "@/data/schema";
 import { readDB } from "./db";
+import { resolveBostaPlace, storedBostaConfig } from "./bosta";
 import { adjustStock, getImage, soldOutFor, stockLeft, type Size } from "@/data/products";
 import type { CartLine } from "@/lib/store";
 import { formatPrice, setCurrency } from "@/config/brand";
@@ -74,6 +75,27 @@ export async function placeOrder(input: {
   if (typeof customer === "string") return { ok: false, error: customer };
   const lines = Array.isArray(input?.lines) ? input.lines.slice(0, MAX_LINES) : [];
   if (!lines.length) return { ok: false, error: "Your bag is empty." };
+
+  // with Bosta connected, the governorate and area must come from Bosta's own lists
+  let bostaPlace = false;
+  const bosta = await storedBostaConfig();
+  if (bosta) {
+    const cityId = str(input.customer?.bostaCityId, 40);
+    const districtId = str(input.customer?.bostaDistrictId, 40);
+    let place: Awaited<ReturnType<typeof resolveBostaPlace>> | undefined;
+    try {
+      place = await resolveBostaPlace(bosta, cityId, districtId);
+    } catch {
+      // Bosta is unreachable: keep the typed city so the sale isn't lost; the admin picks the area when shipping
+    }
+    if (place === null) return { ok: false, error: "Please choose your governorate and area from the list." };
+    if (place) {
+      customer.city = `${place.city.name} · ${place.district.name}`;
+      customer.bostaCityId = place.city.id;
+      customer.bostaDistrictId = place.district.id;
+      bostaPlace = true;
+    }
+  }
 
   // verify custom artwork files exist before taking the write lock
   for (const l of lines) {
@@ -178,7 +200,7 @@ export async function placeOrder(input: {
       if (zones.length && !zone) return { ok: false, error: "Please choose your delivery area." };
       // copy: with Neon this callback can run again after a write conflict
       const buyer = { ...customer };
-      if (zone) buyer.city = buyer.city.toLowerCase() === zone.name.toLowerCase() ? zone.name : `${zone.name} · ${buyer.city}`;
+      if (zone && !bostaPlace) buyer.city = buyer.city.toLowerCase() === zone.name.toLowerCase() ? zone.name : `${zone.name} · ${buyer.city}`;
       let shipping = shippingFor(db.settings, subtotal, zone?.id);
 
       const payment = PAYMENT_METHODS.includes(input.payment as PaymentMethod) ? (input.payment as PaymentMethod) : "cod";

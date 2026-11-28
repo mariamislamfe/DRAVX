@@ -308,5 +308,6 @@ export async function getCatalog(): Promise<Catalog> {
     templates: db.settings.customizerEnabled
       ? db.templates.filter((t) => t.active && t.views.some((v) => v.enabled)).sort((a, b) => a.order - b.order)
       : [],
+    bostaPlaces: !!(db.integrations.bosta?.enabled && db.integrations.bosta.fields.apiKey),
   };
 }

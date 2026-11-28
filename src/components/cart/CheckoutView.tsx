@@ -8,6 +8,8 @@ import { Rich } from "@/components/brand/Rich";
 import { track } from "@/lib/pixel";
 import { formatPrice } from "@/config/brand";
 import { checkDiscount, placeOrder, type DiscountCheck } from "@/server/placeOrder";
+import { deliveryCities, deliveryDistricts } from "@/server/places";
+import type { BostaCity, BostaDistrict } from "@/server/bosta";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/data/schema";
 import { TransitionLink } from "@/components/transition/TransitionLink";
 import styles from "./Checkout.module.css";
@@ -41,6 +43,37 @@ export function CheckoutView() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ number: string; payment: PaymentMethod; total: number } | null>(null);
 
+  // Bosta's governorates and areas, so every address can be shipped as-is
+  const [bCities, setBCities] = useState<BostaCity[]>();
+  const [bDistricts, setBDistricts] = useState<BostaDistrict[]>();
+  const [bCity, setBCity] = useState("");
+  const [bDistrict, setBDistrict] = useState("");
+  const [bFailed, setBFailed] = useState(false);
+  const usePlaces = !!catalog.bostaPlaces && !bFailed;
+  useEffect(() => {
+    if (!catalog.bostaPlaces) return;
+    let off = false;
+    deliveryCities()
+      .then((r) => !off && (r.cities?.length ? setBCities(r.cities) : setBFailed(true)))
+      .catch(() => !off && setBFailed(true));
+    return () => {
+      off = true;
+    };
+  }, [catalog.bostaPlaces]);
+  useEffect(() => {
+    setBDistricts(undefined);
+    setBDistrict("");
+    if (!bCity) return;
+    let off = false;
+    deliveryDistricts(bCity)
+      .then((r) => !off && (r.districts ? setBDistricts(r.districts) : setBFailed(true)))
+      .catch(() => !off && setBFailed(true));
+    return () => {
+      off = true;
+    };
+  }, [bCity]);
+  const placeLabel = (x: { name: string; nameAr: string }) => (x.nameAr && x.nameAr !== x.name ? `${x.nameAr} · ${x.name}` : x.name);
+
   // Meta Pixel: once per visit to checkout, when the bag has something in it
   const started = useRef(false);
   useEffect(() => {
@@ -57,7 +90,14 @@ export function CheckoutView() {
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const customer = Object.fromEntries(["name", "phone", "email", "city", "address", "notes"].map((k) => [k, String(f.get(k) ?? "")]));
+    const customer: Record<string, string> = Object.fromEntries(["name", "phone", "email", "city", "address", "notes"].map((k) => [k, String(f.get(k) ?? "")]));
+    if (usePlaces) {
+      const c = bCities?.find((x) => x.id === bCity);
+      const d = bDistricts?.find((x) => x.id === bDistrict);
+      customer.city = c && d ? `${c.name} · ${d.name}` : "";
+      customer.bostaCityId = bCity;
+      customer.bostaDistrictId = bDistrict;
+    }
     setError(null);
     start(async () => {
       const res = await placeOrder({ customer, lines, zoneId: zoneId || undefined, payment, discountCode: applied?.code });
@@ -145,10 +185,41 @@ export function CheckoutView() {
                   </select>
                 </label>
               )}
-              <label>
-                <span className="mono">{zones?.length ? t("co.cityDistrict") : t("co.city")}</span>
-                <input name="city" required autoComplete="address-level2" />
-              </label>
+              {usePlaces ? (
+                <>
+                  <label>
+                    <span className="mono">{t("co.governorate")}</span>
+                    <select required value={bCity} onChange={(e) => setBCity(e.target.value)} disabled={!bCities} autoComplete="address-level1">
+                      <option value="" disabled>
+                        {bCities ? t("co.choose") : t("co.loading")}
+                      </option>
+                      {bCities?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {placeLabel(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="mono">{t("co.district")}</span>
+                    <select required value={bDistrict} onChange={(e) => setBDistrict(e.target.value)} disabled={!bCity || !bDistricts}>
+                      <option value="" disabled>
+                        {!bCity ? t("co.chooseGov") : bDistricts ? t("co.choose") : t("co.loading")}
+                      </option>
+                      {bDistricts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {placeLabel(d)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : (
+                <label>
+                  <span className="mono">{zones?.length ? t("co.cityDistrict") : t("co.city")}</span>
+                  <input name="city" required autoComplete="address-level2" />
+                </label>
+              )}
               <label>
                 <span className="mono">{t("co.address")}</span>
                 <textarea name="address" required minLength={6} rows={3} autoComplete="street-address" />

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { mutate, readDB } from "./db";
-import { JtError, jtCancelOrder, jtCreateOrder, jtTrack, type JtConfig, type JtScan } from "./jt";
+import { BostaError, bostaCities, bostaCreateDelivery, bostaDistricts, bostaTerminate, bostaTrack, egPhone, resolveBostaPlace, storedBostaConfig, type BostaCity, type BostaDistrict, type BostaScan } from "./bosta";
 import { MIN_PASSWORD, checkPassword, endSession, hashPassword, requireAdmin, startSession } from "./auth";
 import { SIZES, WORLD_IDS, adjustStock, syncSoldOut, type ImageKind, type Product, type ProductColor, type Size } from "@/data/products";
 import {
@@ -722,64 +722,77 @@ export async function saveText(_: unknown, form: FormData): Promise<{ saved?: bo
 }
 
 /* ------------------------------------------------------------------ */
-/* J&T Express shipments                                               */
+/* Bosta shipments                                                     */
 /* ------------------------------------------------------------------ */
 
 type ShipResult = { error?: string; ok?: boolean };
-const jtInFlight = new Set<string>(); // orders with a courier call in flight (double-click guard)
+const shipInFlight = new Set<string>(); // orders with a courier call in flight (double-click guard)
 
-async function jtConfig(): Promise<JtConfig | null> {
-  const db = await readDB();
-  const st = db.integrations.jt;
-  if (!st?.enabled) return null;
-  const f = st.fields;
-  return { apiAccount: f.apiAccount, privateKey: f.privateKey, customerCode: f.customerCode, password: f.password, baseUrl: f.baseUrl };
+const bostaConfig = storedBostaConfig;
+
+const bostaMsg = (e: unknown, fallback: string) => (e instanceof BostaError ? e.message : fallback);
+
+/** Cities, or one city's districts, for the order page's address pickers. */
+export async function bostaPlaces(cityId?: string): Promise<{ error?: string; cities?: BostaCity[]; districts?: BostaDistrict[] }> {
+  await requireAdmin();
+  const cfg = await bostaConfig();
+  if (!cfg) return { error: "Bosta is not connected." };
+  try {
+    return cityId ? { districts: await bostaDistricts(cfg, str(cityId, 40)) } : { cities: await bostaCities(cfg) };
+  } catch (e) {
+    return { error: bostaMsg(e, "Could not load Bosta areas.") };
+  }
 }
 
-export async function shipWithJT(id: string, _: unknown, form: FormData): Promise<ShipResult> {
+export async function shipWithBosta(id: string, _: unknown, form: FormData): Promise<ShipResult> {
   await requireAdmin();
-  const db = await readDB();
-  const st = db.integrations.jt;
-  const cfg = await jtConfig();
-  if (!st || !cfg) return { error: "Connect J&T Express in Integrations first." };
-  const o = db.orders.find((x) => x.id === id);
+  const cfg = await bostaConfig();
+  if (!cfg) return { error: "Connect Bosta in Integrations first." };
+  const o = (await readDB()).orders.find((x) => x.id === id);
   if (!o) return { error: "Order not found." };
   if (o.status === "cancelled") return { error: "This order is cancelled." };
-  if (o.shipment && !o.shipment.cancelledAt) return { error: `Already sent to J&T (${o.shipment.billCode}).` };
-  if (jtInFlight.has(id)) return { error: "Already sending…" };
+  if (o.shipment && !o.shipment.cancelledAt) return { error: `Already sent to Bosta (${o.shipment.trackingNumber}).` };
+  if (shipInFlight.has(id)) return { error: "Already sending…" };
 
-  const prov = str(form.get("prov"), 60);
-  const city = str(form.get("city"), 60);
-  const area = str(form.get("area"), 60);
-  const address = str(form.get("address"), 300);
-  const weightKg = num(form.get("weight"), 0.1, 50);
-  const pieces = Math.round(num(form.get("pieces"), 1, 20));
-  if (!prov || !city) return { error: "Governorate and city are needed." };
+  // the area the customer picked at checkout, unless the admin changed it
+  const cityId = str(form.get("cityId"), 40) || o.customer.bostaCityId || "";
+  const districtId = str(form.get("districtId"), 40) || o.customer.bostaDistrictId || "";
+  const address = str(form.get("address"), 300) || o.customer.address;
+  const landmark = str(form.get("landmark"), 200);
+  const pieces = o.items.reduce((s, it) => s + it.qty, 0);
+  const itemsCount = form.get("pieces") ? Math.round(num(form.get("pieces"), 1, 50)) : Math.min(50, Math.max(1, pieces));
+  const allowOpen = form.get("allowOpen") === "on";
+  if (!cityId || !districtId) return { error: "Choose the city and the area." };
   if (address.length < 6) return { error: "Address is too short." };
+  const phone = egPhone(o.customer.phone);
+  if (!/^01\d{9}$/.test(phone)) return { error: `The customer's phone (${o.customer.phone}) is not a valid Egyptian mobile. Fix it in the order first.` };
 
-  // the amount to collect comes from the saved order, never from the form
-  const cod = (o.payment ?? "cod") === "cod" ? o.total : 0;
-  const attempt = o.shipment ? `-${Date.now().toString(36)}` : "";
-  const txlogisticId = `${o.number}${attempt}`;
-  const f = st.fields;
-
-  jtInFlight.add(id);
+  shipInFlight.add(id);
   try {
-    const res = await jtCreateOrder(cfg, {
-      txlogisticId,
-      sender: { name: f.senderName, mobile: f.senderPhone, prov: f.senderProv, city: f.senderCity, address: f.senderAddress },
-      receiver: { name: o.customer.name, mobile: o.customer.phone.replace(/[^\d+]/g, ""), prov, city, area, address },
+    // the city name and district must be real Bosta places, checked on the server
+    const place = await resolveBostaPlace(cfg, cityId, districtId);
+    if (!place) return { error: "That city and area aren't on Bosta's list. Choose them again." };
+
+    // the amount to collect comes from the saved order, never from the form
+    const cod = (o.payment ?? "cod") === "cod" ? o.total : 0;
+    const res = await bostaCreateDelivery(cfg, {
+      businessReference: o.shipment ? `${o.number}-${Date.now().toString(36)}` : o.number,
+      receiver: { name: o.customer.name, phone, email: o.customer.email },
+      city: place.city.name,
+      districtId,
+      firstLine: address,
+      secondLine: landmark,
       cod,
-      weightKg,
-      pieces,
-      items: o.items.map((it) => ({ name: [it.name, it.colorName, it.size].filter(Boolean).join(" "), qty: it.qty, price: it.unitPrice })),
-      remark: o.customer.notes,
+      itemsCount,
+      description: o.items.map((it) => `${it.qty}x ${[it.name, it.colorName, it.size].filter(Boolean).join(" ")}`).join(", "),
+      notes: o.customer.notes,
+      allowToOpenPackage: allowOpen,
     });
     await mutate((d) => {
       const x = d.orders.find((y) => y.id === id);
       if (!x) return;
       const now = new Date().toISOString();
-      x.shipment = { courier: "jt", txlogisticId, billCode: res.billCode, sortingCode: res.sortingCode, cod, createdAt: now };
+      x.shipment = { courier: "bosta", trackingNumber: res.trackingNumber, deliveryId: res.deliveryId, cod, createdAt: now };
       if (x.status !== "shipped" && x.status !== "delivered") {
         x.status = "shipped";
         x.history.push({ at: now, status: "shipped" });
@@ -787,24 +800,24 @@ export async function shipWithJT(id: string, _: unknown, form: FormData): Promis
       x.updatedAt = now;
     });
   } catch (e) {
-    return { error: e instanceof JtError ? e.message : "Could not send to J&T." };
+    return { error: bostaMsg(e, "Could not send to Bosta.") };
   } finally {
-    jtInFlight.delete(id);
+    shipInFlight.delete(id);
   }
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
 
-export async function cancelJTShipment(id: string): Promise<ShipResult> {
+export async function cancelBostaShipment(id: string): Promise<ShipResult> {
   await requireAdmin();
-  const cfg = await jtConfig();
-  if (!cfg) return { error: "J&T Express is not connected." };
+  const cfg = await bostaConfig();
+  if (!cfg) return { error: "Bosta is not connected." };
   const o = (await readDB()).orders.find((x) => x.id === id);
-  if (!o?.shipment || o.shipment.cancelledAt) return { error: "No active J&T shipment." };
+  if (!o?.shipment || o.shipment.cancelledAt) return { error: "No active Bosta shipment." };
   try {
-    await jtCancelOrder(cfg, o.shipment.txlogisticId, "Cancelled by merchant");
+    await bostaTerminate(cfg, o.shipment.trackingNumber);
   } catch (e) {
-    return { error: e instanceof JtError ? e.message : "Could not cancel with J&T." };
+    return { error: bostaMsg(e, "Could not cancel with Bosta.") };
   }
   await mutate((d) => {
     const x = d.orders.find((y) => y.id === id);
@@ -814,15 +827,15 @@ export async function cancelJTShipment(id: string): Promise<ShipResult> {
   return { ok: true };
 }
 
-export async function trackJTShipment(id: string): Promise<{ error?: string; scans?: JtScan[] }> {
+export async function trackBostaShipment(id: string): Promise<{ error?: string; state?: string; scans?: BostaScan[] }> {
   await requireAdmin();
-  const cfg = await jtConfig();
-  if (!cfg) return { error: "J&T Express is not connected." };
+  const cfg = await bostaConfig();
+  if (!cfg) return { error: "Bosta is not connected." };
   const o = (await readDB()).orders.find((x) => x.id === id);
-  if (!o?.shipment) return { error: "No J&T shipment." };
+  if (!o?.shipment) return { error: "No Bosta shipment." };
   try {
-    return { scans: await jtTrack(cfg, o.shipment.billCode) };
+    return await bostaTrack(cfg, o.shipment.trackingNumber);
   } catch (e) {
-    return { error: e instanceof JtError ? e.message : "Could not reach J&T." };
+    return { error: bostaMsg(e, "Could not reach Bosta.") };
   }
 }
