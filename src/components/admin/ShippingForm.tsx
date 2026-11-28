@@ -3,9 +3,10 @@
 import { useActionState, useState } from "react";
 import { saveShipping } from "@/server/admin";
 import type { Settings, ShippingZone } from "@/data/schema";
+import type { BostaCity } from "@/server/bosta";
 import styles from "./Admin.module.css";
 
-type Zone = { name: string; fee: string; days: string };
+type Zone = { name: string; fee: string; days: string; bostaCityId: string };
 
 const EGYPT = [
   "Cairo",
@@ -37,19 +38,33 @@ const EGYPT = [
   "New Valley",
 ];
 
-const toRow = (z: ShippingZone): Zone => ({ name: z.name, fee: String(z.fee), days: z.days ?? "" });
+const toRow = (z: ShippingZone): Zone => ({ name: z.name, fee: String(z.fee), days: z.days ?? "", bostaCityId: z.bostaCityId ?? "" });
 
-export function ShippingForm({ settings: s }: { settings: Settings }) {
+/** `bostaCities`: set when Bosta is connected. Zones are then Bosta governorates and checkout prices them automatically. */
+export function ShippingForm({ settings: s, bostaCities }: { settings: Settings; bostaCities?: BostaCity[] }) {
+  const bosta = !!bostaCities?.length;
   const [state, action, pending] = useActionState(saveShipping, {});
   const [zones, setZones] = useState<Zone[]>(() => (s.shippingZones ?? []).map(toRow));
 
   const update = (i: number, p: Partial<Zone>) => setZones((z) => z.map((row, j) => (j === i ? { ...row, ...p } : row)));
   const addEgypt = () =>
-    setZones((z) => [...z, ...EGYPT.filter((n) => !z.some((r) => r.name.toLowerCase() === n.toLowerCase())).map((n) => ({ name: n, fee: String(s.shippingFee), days: "" }))]);
+    setZones((z) =>
+      bosta
+        ? [
+            ...z,
+            ...bostaCities!
+              .filter((c) => !z.some((r) => r.bostaCityId === c.id))
+              .map((c) => ({ name: c.name, fee: String(s.shippingFee), days: "", bostaCityId: c.id })),
+          ]
+        : [
+            ...z,
+            ...EGYPT.filter((n) => !z.some((r) => r.name.toLowerCase() === n.toLowerCase())).map((n) => ({ name: n, fee: String(s.shippingFee), days: "", bostaCityId: "" })),
+          ],
+    );
 
   return (
     <form action={action} className={styles.stack}>
-      <input type="hidden" name="zones" value={JSON.stringify(zones.map((z) => ({ name: z.name, fee: Number(z.fee) || 0, days: z.days })))} />
+      <input type="hidden" name="zones" value={JSON.stringify(zones.map((z) => ({ name: z.name, fee: Number(z.fee) || 0, days: z.days, bostaCityId: bosta ? z.bostaCityId : "" })))} />
 
       <section className={styles.card}>
         <h2>Rates</h2>
@@ -57,7 +72,7 @@ export function ShippingForm({ settings: s }: { settings: Settings }) {
           <label className={styles.field}>
             <span>Standard shipping fee</span>
             <input type="number" name="shippingFee" min={0} step="0.01" defaultValue={s.shippingFee} />
-            <small>Used when there are no zones below</small>
+            <small>{bosta ? "Used for governorates without their own fee below" : "Used when there are no zones below"}</small>
           </label>
           <label className={styles.field}>
             <span>Free shipping from</span>
@@ -73,7 +88,11 @@ export function ShippingForm({ settings: s }: { settings: Settings }) {
             <h2 className={styles.cardTitle} style={{ marginBottom: 4 }}>
               Delivery zones
             </h2>
-            <p className={styles.muted}>Optional. With zones, the customer picks their area at checkout and pays that zone&apos;s fee.</p>
+            <p className={styles.muted}>
+              {bosta
+                ? "Each zone is a Bosta governorate. At checkout the fee follows the governorate the customer picks; governorates not listed pay the standard fee."
+                : "Optional. With zones, the customer picks their area at checkout and pays that zone's fee."}
+            </p>
           </div>
         </div>
         {zones.length > 0 && (
@@ -86,7 +105,23 @@ export function ShippingForm({ settings: s }: { settings: Settings }) {
             </div>
             {zones.map((z, i) => (
               <div key={i} className={styles.zoneRow}>
-                <input value={z.name} onChange={(e) => update(i, { name: e.target.value })} placeholder="Cairo" aria-label="Area name" />
+                {bosta ? (
+                  <select
+                    value={z.bostaCityId}
+                    onChange={(e) => update(i, { bostaCityId: e.target.value, name: bostaCities!.find((c) => c.id === e.target.value)?.name ?? z.name })}
+                    aria-label="Governorate"
+                  >
+                    <option value="">{z.name ? `${z.name} (choose governorate)` : "Choose governorate…"}</option>
+                    {bostaCities!.map((c) => (
+                      <option key={c.id} value={c.id} disabled={c.id !== z.bostaCityId && zones.some((r) => r.bostaCityId === c.id)}>
+                        {c.name}
+                        {c.nameAr ? ` · ${c.nameAr}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input value={z.name} onChange={(e) => update(i, { name: e.target.value })} placeholder="Cairo" aria-label="Area name" />
+                )}
                 <input type="number" min={0} step="0.01" value={z.fee} onChange={(e) => update(i, { fee: e.target.value })} aria-label="Fee" />
                 <input value={z.days} onChange={(e) => update(i, { days: e.target.value })} placeholder="2–3 days" aria-label="Delivery time" />
                 <button type="button" className={styles.chartX} onClick={() => setZones((all) => all.filter((_, j) => j !== i))} aria-label={`Remove ${z.name || "zone"}`}>
@@ -97,7 +132,7 @@ export function ShippingForm({ settings: s }: { settings: Settings }) {
           </div>
         )}
         <div className={styles.actions} style={{ marginTop: 12 }}>
-          <button type="button" className={`${styles.btnGhost} ${styles.btnSm}`} onClick={() => setZones((z) => [...z, { name: "", fee: String(s.shippingFee), days: "" }])}>
+          <button type="button" className={`${styles.btnGhost} ${styles.btnSm}`} onClick={() => setZones((z) => [...z, { name: "", fee: String(s.shippingFee), days: "", bostaCityId: "" }])}>
             + Add zone
           </button>
           <button type="button" className={`${styles.btnGhost} ${styles.btnSm}`} onClick={addEgypt}>

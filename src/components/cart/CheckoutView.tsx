@@ -10,7 +10,7 @@ import { formatPrice } from "@/config/brand";
 import { checkDiscount, placeOrder, type DiscountCheck } from "@/server/placeOrder";
 import { deliveryCities, deliveryDistricts } from "@/server/places";
 import type { BostaCity, BostaDistrict } from "@/server/bosta";
-import { PAYMENT_METHODS, type PaymentMethod } from "@/data/schema";
+import { PAYMENT_METHODS, zoneForBostaCity, type PaymentMethod } from "@/data/schema";
 import { TransitionLink } from "@/components/transition/TransitionLink";
 import styles from "./Checkout.module.css";
 
@@ -63,6 +63,8 @@ export function CheckoutView() {
   useEffect(() => {
     setBDistricts(undefined);
     setBDistrict("");
+    // the shipping fee follows the governorate
+    if (usePlaces) setZoneId(zoneForBostaCity(zones, bCity)?.id ?? "");
     if (!bCity) return;
     let off = false;
     deliveryDistricts(bCity)
@@ -71,6 +73,7 @@ export function CheckoutView() {
     return () => {
       off = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bCity]);
   const placeLabel = (x: { name: string; nameAr: string }) => (x.nameAr && x.nameAr !== x.name ? `${x.nameAr} · ${x.name}` : x.name);
 
@@ -100,7 +103,7 @@ export function CheckoutView() {
     }
     setError(null);
     start(async () => {
-      const res = await placeOrder({ customer, lines, zoneId: zoneId || undefined, payment, discountCode: applied?.code });
+      const res = await placeOrder({ customer, lines, zoneId: (!usePlaces && zoneId) || undefined, payment, discountCode: applied?.code });
       if (res.ok) {
         track("Purchase", { value: total, currency, num_items: count, content_ids: resolved.map((l) => l.slug).filter(Boolean), content_type: "product" }, res.number);
         setDone({ number: res.number, payment, total });
@@ -169,7 +172,7 @@ export function CheckoutView() {
 
             <fieldset disabled={pending || empty}>
               <legend className="mono">{t("co.delivery")}</legend>
-              {zones?.length > 0 && (
+              {zones?.length > 0 && !usePlaces && (
                 <label>
                   <span className="mono">{t("co.area")}</span>
                   <select name="zone" required value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
@@ -298,7 +301,7 @@ export function CheckoutView() {
           )}
           <div className={styles.sub}>
             <span className="mono">{t("co.shipping")}</span>
-            <span>{zones?.length && !zoneId && !applied?.freeShipping && subtotal > 0 ? t("co.chooseArea") : shipping === 0 ? t("co.free") : formatPrice(shipping)}</span>
+            <span>{(usePlaces ? !bCity : zones?.length && !zoneId) && !applied?.freeShipping && subtotal > 0 ? t("co.chooseArea") : shipping === 0 ? t("co.free") : formatPrice(shipping)}</span>
           </div>
           <div className={styles.promo}>
             <input

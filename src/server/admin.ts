@@ -435,12 +435,16 @@ export async function saveShipping(_: unknown, form: FormData): Promise<{ saved?
     return { error: "Couldn't read the zones. Reload and try again." };
   }
   const zones: ShippingZone[] = [];
+  const govs = await bostaCities();
   for (const z of Array.isArray(raw) ? raw.slice(0, 60) : []) {
-    const name = str(z?.name, 60);
+    // a zone linked to a Bosta governorate takes the governorate's name
+    const gov = govs.find((g) => g.id === str(z?.bostaCityId, 40));
+    if (gov && zones.some((x) => x.bostaCityId === gov.id)) return { error: `${gov.name} is listed twice.` };
+    const name = gov?.name ?? str(z?.name, 60);
     if (!name) continue;
     let id = slugify(name) || `zone-${zones.length + 1}`;
     while (zones.some((x) => x.id === id)) id += "-2";
-    zones.push({ id, name, fee: num(z?.fee, 0, 1e5), days: str(z?.days, 30) || undefined });
+    zones.push({ id, name, fee: num(z?.fee, 0, 1e5), days: str(z?.days, 30) || undefined, bostaCityId: gov?.id });
   }
   await mutate((db) => {
     db.settings.shippingFee = num(form.get("shippingFee"), 0, 1e5);

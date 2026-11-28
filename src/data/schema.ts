@@ -239,7 +239,19 @@ export const DEFAULT_BRAND: BrandInfo = {
 /* ------------------------------------------------------------------ */
 
 /** A delivery area with its own fee (e.g. a governorate). */
-export type ShippingZone = { id: string; name: string; fee: number; days?: string };
+export type ShippingZone = {
+  id: string;
+  name: string;
+  fee: number;
+  days?: string;
+  /** Bosta governorate this zone prices: checkout then picks the zone from the customer's governorate. */
+  bostaCityId?: string;
+};
+
+/** The zone priced for a Bosta governorate, if any (otherwise the standard fee applies). */
+export function zoneForBostaCity(zones: ShippingZone[] | undefined, cityId: string | undefined) {
+  return cityId ? zones?.find((z) => z.bostaCityId === cityId) : undefined;
+}
 
 export const PAYMENT_METHODS = ["cod", "instapay", "wallet"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];

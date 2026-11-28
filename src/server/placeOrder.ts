@@ -8,6 +8,7 @@ import {
   discountAmount,
   discountProblem,
   shippingFor,
+  zoneForBostaCity,
   templatePrice,
   type CustomDesign,
   type Customer,
@@ -78,6 +79,7 @@ export async function placeOrder(input: {
 
   // with Bosta connected, the governorate and area must come from Bosta's own lists
   let bostaPlace = false;
+  let buyerPlace: { cityId: string } | undefined;
   const bosta = await storedBostaConfig();
   if (bosta) {
     const cityId = str(input.customer?.bostaCityId, 40);
@@ -94,6 +96,7 @@ export async function placeOrder(input: {
       customer.bostaCityId = place.city.id;
       customer.bostaDistrictId = place.district.id;
       bostaPlace = true;
+      buyerPlace = { cityId: place.city.id };
     }
   }
 
@@ -196,8 +199,9 @@ export async function placeOrder(input: {
 
       // delivery zone: required once the store has zones
       const zones = db.settings.shippingZones ?? [];
-      const zone = zones.find((z) => z.id === input.zoneId);
-      if (zones.length && !zone) return { ok: false, error: "Please choose your delivery area." };
+      // with Bosta's list the fee follows the governorate; governorates without a zone pay the standard fee
+      const zone = bostaPlace ? zoneForBostaCity(zones, buyerPlace?.cityId) : zones.find((z) => z.id === input.zoneId);
+      if (!bostaPlace && zones.length && !zone) return { ok: false, error: "Please choose your delivery area." };
       // copy: with Neon this callback can run again after a write conflict
       const buyer = { ...customer };
       if (zone && !bostaPlace) buyer.city = buyer.city.toLowerCase() === zone.name.toLowerCase() ? zone.name : `${zone.name} · ${buyer.city}`;

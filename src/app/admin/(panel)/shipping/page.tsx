@@ -2,6 +2,7 @@ import Link from "next/link";
 import { readDB } from "@/server/db";
 import { INTEGRATIONS } from "@/data/integrations";
 import { ShippingForm } from "@/components/admin/ShippingForm";
+import { bostaCities } from "@/server/bosta";
 import styles from "@/components/admin/Admin.module.css";
 
 export const metadata = { title: "Shipping" };
@@ -22,7 +23,7 @@ export default async function ShippingPage() {
       </header>
 
       <div className={styles.split}>
-        <ShippingForm settings={db.settings} />
+        <ShippingForm settings={db.settings} bostaCities={db.integrations.bosta?.enabled ? await bostaCities() : undefined} />
 
         <div className={styles.stack}>
           <section className={styles.card}>
