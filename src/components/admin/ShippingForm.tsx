@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { saveShipping } from "@/server/admin";
+import { useActionState, useState, useTransition } from "react";
+import { bostaPrices, saveShipping } from "@/server/admin";
 import type { Settings, ShippingZone } from "@/data/schema";
 import type { BostaCity } from "@/server/bosta";
 import styles from "./Admin.module.css";
@@ -43,6 +43,29 @@ const toRow = (z: ShippingZone): Zone => ({ name: z.name, fee: String(z.fee), da
 /** `bostaCities`: set when Bosta is connected. Zones are then Bosta governorates and checkout prices them automatically. */
 export function ShippingForm({ settings: s, bostaCities }: { settings: Settings; bostaCities?: BostaCity[] }) {
   const bosta = !!bostaCities?.length;
+  const [loadingPrices, startPrices] = useTransition();
+  const [withVat, setWithVat] = useState(true);
+  const [priceMsg, setPriceMsg] = useState<{ ok?: string; error?: string }>();
+  const fillBostaPrices = () =>
+    startPrices(async () => {
+      setPriceMsg(undefined);
+      const r = await bostaPrices();
+      if (r.error || !r.fees) return setPriceMsg({ error: r.error ?? "Could not load prices." });
+      const fees = r.fees;
+      const price = (id: string) => (fees[id] === undefined ? undefined : String(Math.ceil(fees[id] * (withVat ? 1.14 : 1))));
+      setZones((z) => {
+        const rows = z.map((row) => (price(row.bostaCityId) ? { ...row, fee: price(row.bostaCityId)! } : row));
+        // add any governorate that isn't listed yet
+        for (const c of bostaCities!) {
+          if (!rows.some((row) => row.bostaCityId === c.id) && price(c.id)) rows.push({ name: c.name, fee: price(c.id)!, days: "", bostaCityId: c.id });
+        }
+        return rows;
+      });
+      setPriceMsg({
+        ok: `Filled ${Object.keys(fees).length} governorates with Bosta's prices from ${r.pickupCity}${withVat ? " + 14% VAT" : ""}. Check them, then save.`,
+        error: r.failed?.length ? `Bosta didn't answer for: ${r.failed.join(", ")}. Try again or set them by hand.` : undefined,
+      });
+    });
   const [state, action, pending] = useActionState(saveShipping, {});
   const [zones, setZones] = useState<Zone[]>(() => (s.shippingZones ?? []).map(toRow));
 
@@ -138,12 +161,25 @@ export function ShippingForm({ settings: s, bostaCities }: { settings: Settings;
           <button type="button" className={`${styles.btnGhost} ${styles.btnSm}`} onClick={addEgypt}>
             + All Egypt governorates
           </button>
+          {bosta && (
+            <button type="button" className={`${styles.btnGhost} ${styles.btnSm}`} onClick={fillBostaPrices} disabled={loadingPrices}>
+              {loadingPrices ? "Asking Bosta…" : "Fill in Bosta prices"}
+            </button>
+          )}
+          {bosta && (
+            <label className={styles.check}>
+              <input type="checkbox" checked={withVat} onChange={(e) => setWithVat(e.target.checked)} />
+              <span>Add 14% VAT</span>
+            </label>
+          )}
           {zones.length > 0 && (
             <button type="button" className={`${styles.btnDanger} ${styles.btnSm}`} onClick={() => window.confirm("Remove all zones?") && setZones([])}>
               Clear
             </button>
           )}
         </div>
+      {priceMsg?.ok && <p className={styles.success} style={{ marginTop: 10 }}>{priceMsg.ok}</p>}
+        {priceMsg?.error && <p className={styles.error} style={{ marginTop: 10 }}>{priceMsg.error}</p>}
       </section>
 
       <section className={styles.card}>

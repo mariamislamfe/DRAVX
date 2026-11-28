@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { mutate, readDB } from "./db";
-import { BostaError, bostaCities, bostaCreateDelivery, bostaDistricts, bostaTerminate, bostaTrack, egPhone, resolveBostaPlace, storedBostaConfig, type BostaCity, type BostaDistrict, type BostaScan } from "./bosta";
+import { BostaError, bostaCities, bostaCreateDelivery, bostaPickupCity, bostaShippingFee, bostaDistricts, bostaTerminate, bostaTrack, egPhone, resolveBostaPlace, storedBostaConfig, type BostaCity, type BostaDistrict, type BostaScan } from "./bosta";
 import { MIN_PASSWORD, checkPassword, endSession, hashPassword, requireAdmin, startSession } from "./auth";
 import { SIZES, WORLD_IDS, adjustStock, syncSoldOut, type ImageKind, type Product, type ProductColor, type Size } from "@/data/products";
 import {
@@ -842,4 +842,33 @@ export async function trackBostaShipment(id: string): Promise<{ error?: string; 
   } catch (e) {
     return { error: bostaMsg(e, "Could not reach Bosta.") };
   }
+}
+
+/** Bosta's fee per governorate, to prefill the Shipping page. Nothing is saved here. */
+export async function bostaPrices(): Promise<{ error?: string; pickupCity?: string; fees?: Record<string, number>; failed?: string[] }> {
+  await requireAdmin();
+  const cfg = await bostaConfig();
+  if (!cfg) return { error: "Connect Bosta in Integrations first." };
+  let pickupCity: string;
+  try {
+    pickupCity = await bostaPickupCity(cfg);
+  } catch (e) {
+    return { error: bostaMsg(e, "Could not reach Bosta.") };
+  }
+  const cities = await bostaCities();
+  const fees: Record<string, number> = {};
+  const failed: string[] = [];
+  // a few at a time: Bosta's API is slow and rate-limits bursts
+  for (let i = 0; i < cities.length; i += 5) {
+    await Promise.all(
+      cities.slice(i, i + 5).map(async (c) => {
+        try {
+          fees[c.id] = await bostaShippingFee(cfg, pickupCity, c.name);
+        } catch {
+          failed.push(c.name);
+        }
+      }),
+    );
+  }
+  return { pickupCity, fees, failed };
 }

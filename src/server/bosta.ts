@@ -78,6 +78,27 @@ export async function resolveBostaPlace(c: BostaConfig, cityId: string, district
   return district ? { city, district } : null;
 }
 
+/* ---------------- prices ---------------- */
+
+/** The city Bosta picks parcels up from: the chosen pickup location, else the default one. */
+export async function bostaPickupCity(c: BostaConfig): Promise<string> {
+  type Loc = { _id: string; isDefault?: boolean; address?: { city?: { name?: string } } };
+  const data = await call<{ list?: Loc[] } | Loc[]>(c, "GET", "pickup-locations");
+  const list = Array.isArray(data) ? data : data?.list ?? [];
+  const loc = list.find((l) => l._id === c.pickupLocationId?.trim()) ?? list.find((l) => l.isDefault) ?? list[0];
+  const city = loc?.address?.city?.name;
+  if (!city) throw new BostaError("No pickup location on the Bosta account.");
+  return city;
+}
+
+/** Bosta's shipping fee (EGP, before VAT) for one parcel from the pickup city to a governorate. */
+export async function bostaShippingFee(c: BostaConfig, pickupCity: string, dropOffCity: string): Promise<number> {
+  const q = new URLSearchParams({ type: "SEND", cod: "0", dropOffCity, pickupCity, size: "Normal" });
+  const d = await call<{ shippingFee?: number }>(c, "GET", `pricing/shipment/calculator?${q}`);
+  if (typeof d?.shippingFee !== "number") throw new BostaError(`Bosta sent no price for ${dropOffCity}.`);
+  return d.shippingFee;
+}
+
 /* ---------------- deliveries ---------------- */
 
 export type BostaDeliveryInput = {
