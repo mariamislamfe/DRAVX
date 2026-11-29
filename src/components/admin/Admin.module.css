@@ -1444,3 +1444,33 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Small popup (ship from the orders list) */
+.dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: 12px;
+  background: var(--a-card);
+  color: var(--a-ink);
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.dialog > .card {
+  border: 0;
+  padding-top: 0;
+}
+.dialogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+}
+.dialogHead button {
+  min-width: 44px;
+  min-height: 44px;
+}

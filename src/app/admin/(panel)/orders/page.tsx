@@ -126,17 +126,19 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     <td data-label="Bosta">
                       {o.status === "cancelled" ? (
                         <span className={styles.muted}>—</span>
-                      ) : o.customer.bostaCityId && o.customer.bostaDistrictId ? (
-                        <QuickShipButton
-                          orderId={o.id}
-                          number={o.number}
-                          codLabel={(o.payment ?? "cod") === "cod" ? formatPrice(o.total) : "nothing (paid online)"}
-                        />
                       ) : (
-                        // no Bosta area picked at checkout: choose it on the order page
-                        <Link href={`/admin/orders/${o.id}`} className={`${styles.btnGhost} ${styles.btnSm}`}>
-                          Ship…
-                        </Link>
+                        <QuickShipButton
+                          number={o.number}
+                          orderId={o.id}
+                          shipment={o.shipment}
+                          placeHint={o.customer.city}
+                          address={o.customer.address}
+                          pieces={o.items.reduce((n, i) => n + i.qty, 0)}
+                          codLabel={(o.payment ?? "cod") === "cod" ? formatPrice(o.total) : "nothing (paid online)"}
+                          canShip
+                          cityId={o.customer.bostaCityId}
+                          districtId={o.customer.bostaDistrictId}
+                        />
                       )}
                     </td>
                   )}
