@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useCart, useHydrated } from "@/lib/store";
 import { cartTotals } from "@/lib/cart";
 import { useCatalog, useText } from "@/lib/catalog";
-import { Rich } from "@/components/brand/Rich";
 import { track } from "@/lib/pixel";
 import { formatPrice } from "@/config/brand";
 import { checkDiscount, placeOrder, type DiscountCheck } from "@/server/placeOrder";
@@ -41,7 +41,7 @@ export function CheckoutView() {
   const total = subtotal - off + shipping;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ number: string; payment: PaymentMethod; total: number } | null>(null);
+  const router = useRouter();
 
   // Bosta's governorates and areas, so every address can be shipped as-is
   const [bCities, setBCities] = useState<BostaCity[]>();
@@ -106,42 +106,12 @@ export function CheckoutView() {
       const res = await placeOrder({ customer, lines, zoneId: (!usePlaces && zoneId) || undefined, payment, discountCode: applied?.code });
       if (res.ok) {
         track("Purchase", { value: total, currency, num_items: count, content_ids: resolved.map((l) => l.slug).filter(Boolean), content_type: "product" }, res.number);
-        setDone({ number: res.number, payment, total });
         clear();
-        window.scrollTo({ top: 0 });
+        // the thank-you page reads the saved order, so a reload shows it again without a second Purchase
+        router.replace(`/order/${res.id}`);
       } else setError(res.error);
     });
   };
-
-  if (done) {
-    return (
-      <div className={`${styles.page} on-paper`}>
-        <div className={`${styles.inner} wrap`}>
-          <div role="status">
-            <p className="mono">{t("co.doneOrder", { number: done.number })}</p>
-            <h1 className="display">
-              <Rich text={t("co.doneTitle")} />
-            </h1>
-            <p className={styles.lead}>
-              {t("co.doneLead")}{" "}
-              {done.payment === "cod"
-                ? t("co.donePayCod")
-                : t("co.donePayOther", { total: formatPrice(done.total), method: PAYMENT_LABEL[done.payment].toLowerCase() })}{" "}
-              {t("co.doneKeep")} <strong>{done.number}</strong>.
-            </p>
-            {done.payment !== "cod" && payments?.[done.payment]?.details && (
-              <p className={styles.pay} style={{ whiteSpace: "pre-line", marginBottom: 30 }}>
-                {payments[done.payment].details}
-              </p>
-            )}
-            <TransitionLink href="/shop" className="btn btn--ink">
-              {t("co.doneShop")}
-            </TransitionLink>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const empty = hydrated && resolved.length === 0;
 

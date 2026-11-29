@@ -22,7 +22,7 @@ import { adjustStock, getImage, soldOutFor, stockLeft, type Size } from "@/data/
 import type { CartLine } from "@/lib/store";
 import { formatPrice, setCurrency } from "@/config/brand";
 
-export type PlaceOrderResult = { ok: true; number: string } | { ok: false; error: string };
+export type PlaceOrderResult = { ok: true; number: string; id: string } | { ok: false; error: string };
 
 const MAX_LINES = 30;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -260,7 +260,7 @@ export async function placeOrder(input: {
         read: false,
       });
       db.notifications.length = Math.min(db.notifications.length, 300);
-      return { ok: true, number: order.number };
+      return { ok: true, number: order.number, id: order.id };
     });
   } catch (e) {
     console.error("placeOrder failed", e);
