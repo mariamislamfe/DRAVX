@@ -828,7 +828,17 @@ export async function cancelBostaShipment(id: string): Promise<ShipResult> {
   }
   await mutate((d) => {
     const x = d.orders.find((y) => y.id === id);
-    if (x?.shipment) x.shipment.cancelledAt = new Date().toISOString();
+    if (!x?.shipment) return;
+    const now = new Date().toISOString();
+    x.shipment.cancelledAt = now;
+    // sending marked the order shipped: put it back to what it was before
+    if (x.status === "shipped") {
+      const lastShipped = x.history.map((h) => h.status).lastIndexOf("shipped");
+      const before = x.history.slice(0, Math.max(0, lastShipped)).reverse().find((h) => h.status !== "shipped" && h.status !== "cancelled");
+      x.status = before?.status ?? "confirmed";
+      x.history.push({ at: now, status: x.status });
+    }
+    x.updatedAt = now;
   });
   revalidatePath("/admin", "layout");
   return { ok: true };
