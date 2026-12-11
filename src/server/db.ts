@@ -235,29 +235,70 @@ async function persist(db: DB) {
 
 /* --- Neon: one jsonb row, optimistic locking ------------------------ */
 
-async function remoteLoad(): Promise<{ db: DB }> {
+/*
+ * This server instance keeps its own copy of the store. Network transfer out
+ * of Neon is billed, and the row holds every order, so instead of pulling it
+ * on every request:
+ *  - reads within FRESH_MS of the last check reuse the copy outright;
+ *  - after that one small query compares versions, and the row is only sent
+ *    again when another instance (or the dashboard) changed it;
+ *  - our own writes replace the copy with exactly what was written.
+ * Another instance's change shows up here within FRESH_MS.
+ */
+const FRESH_MS = 2_000;
+let remote: { db: DB; version: number; at: number } | null = null;
+let syncing: Promise<{ db: DB; version: number }> | null = null;
+
+async function remoteSync(): Promise<{ db: DB; version: number }> {
   for (let i = 0; i < 5; i++) {
-    const row = await neonRead<DB>();
-    if (row) {
-      if (upgrade(row.data) && !(await neonWrite(row.data, row.version))) continue;
-      return { db: row.data };
+    const known = remote;
+    const row = await neonRead<DB>(known?.version ?? 0);
+    if (!row) {
+      // first run on an empty project: seed it
+      await neonCreate(seed());
+      continue;
     }
-    // first run on an empty project: seed it
-    await neonCreate(seed());
+    if (row.data === null) {
+      if (known && known.version === row.version) {
+        known.at = Date.now();
+        return known;
+      }
+      remote = null; // our copy moved on while we asked; fetch the whole row
+      continue;
+    }
+    let version = row.version;
+    if (upgrade(row.data)) {
+      const v = await neonWrite(row.data, row.version);
+      if (v === null) continue;
+      version = v;
+    }
+    remote = { db: row.data, version, at: Date.now() };
+    return remote;
   }
   throw new Error("Couldn't load the store from the database.");
 }
 
+/** Check with the database now (one in-flight check shared by concurrent callers). */
+function remoteFresh() {
+  syncing ??= remoteSync().finally(() => (syncing = null));
+  return syncing;
+}
+
+function remoteLoad(): Promise<{ db: DB; version: number }> {
+  if (remote && Date.now() - remote.at < FRESH_MS) return Promise.resolve(remote);
+  return remoteFresh();
+}
+
 async function remoteMutate<T>(fn: (db: DB) => T | Promise<T>): Promise<T> {
   for (let i = 0; i < 8; i++) {
-    const row = await neonRead<DB>();
-    if (!row) {
-      await remoteLoad();
-      continue;
+    const cur = await remoteFresh();
+    const db = structuredClone(cur.db); // readers share cur.db; never change it in place
+    const out = await fn(db);
+    const version = await neonWrite(db, cur.version);
+    if (version !== null) {
+      remote = { db, version, at: Date.now() };
+      return out;
     }
-    upgrade(row.data);
-    const out = await fn(row.data);
-    if (await neonWrite(row.data, row.version)) return out;
     // someone else wrote in between (another serverless instance): redo on fresh data
     await new Promise((r) => setTimeout(r, 30 * (i + 1) + Math.random() * 40));
   }

@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import type { Notice } from "@/data/schema";
 import styles from "./Admin.module.css";
 
-const POLL_MS = 20_000;
+/** How often to check for new orders: while the tab is in front, and while it's in the background. */
+const POLL_MS = 30_000;
+const POLL_HIDDEN_MS = 60_000;
 const SOUND_KEY = "dravx-admin-sound";
 
 type Payload = { unread: number; newOrders: number; latest: Notice[] };
@@ -68,13 +70,25 @@ export function NoticeWatcher({ initialLatest }: { initialLatest?: string }) {
     return () => mo.disconnect();
   }, []);
 
+  // Keeps checking in the background too (that's when desktop alerts matter), just less often.
   useEffect(() => {
-    poll();
-    const t = setInterval(poll, POLL_MS);
-    const onVis = () => document.visibilityState === "visible" && poll();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
+    let stopped = false;
+    const tick = async () => {
+      if (busy || stopped) return;
+      busy = true;
+      clearTimeout(t);
+      await poll();
+      busy = false;
+      if (!stopped) t = setTimeout(tick, document.visibilityState === "visible" ? POLL_MS : POLL_HIDDEN_MS);
+    };
+    const onVis = () => document.visibilityState === "visible" && void tick();
+    void tick();
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      clearInterval(t);
+      stopped = true;
+      clearTimeout(t);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [poll]);

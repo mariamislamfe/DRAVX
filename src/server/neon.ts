@@ -47,10 +47,16 @@ async function db() {
 
 /* --- store ------------------------------------------------------------- */
 
-export async function neonRead<T>(): Promise<{ data: T; version: number } | null> {
+/**
+ * Read the store. Pass the version you already hold and `data` comes back
+ * null when nothing changed since, so an unchanged store costs a few bytes
+ * of network transfer instead of the whole row.
+ */
+export async function neonRead<T>(known = 0): Promise<{ data: T | null; version: number } | null> {
   const sql = await db();
-  const rows = await sql`select data, version from store where id = ${ROW}`;
-  return rows[0] ? { data: rows[0].data as T, version: Number(rows[0].version) } : null;
+  const rows = await sql`select version, case when version = ${known} then null else data end as data
+    from store where id = ${ROW}`;
+  return rows[0] ? { data: (rows[0].data as T) ?? null, version: Number(rows[0].version) } : null;
 }
 
 /** Insert the first version. Returns false if another instance got there first. */
@@ -61,12 +67,12 @@ export async function neonCreate<T>(data: T): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Write only if nobody else wrote since `version`. Returns false on conflict. */
-export async function neonWrite<T>(data: T, version: number): Promise<boolean> {
+/** Write only if nobody else wrote since `version`. Returns the new version, or null on conflict. */
+export async function neonWrite<T>(data: T, version: number): Promise<number | null> {
   const sql = await db();
   const rows = await sql`update store set data = ${JSON.stringify(data)}::jsonb, version = version + 1, updated_at = now()
     where id = ${ROW} and version = ${version} returning version`;
-  return rows.length > 0;
+  return rows[0] ? Number(rows[0].version) : null;
 }
 
 /* --- uploads ----------------------------------------------------------- */
@@ -76,9 +82,20 @@ export async function neonSaveFile(name: string, type: string, buf: Buffer) {
   await sql`insert into uploads (name, type, data) values (${name}, ${type}, decode(${buf.toString("base64")}, 'base64'))`;
 }
 
-export async function neonReadFile(name: string): Promise<Buffer | null> {
+export async function neonFileSize(name: string): Promise<number | null> {
   const sql = await db();
-  const rows = await sql`select encode(data, 'base64') as b64 from uploads where name = ${name}`;
+  const rows = await sql`select octet_length(data) as size from uploads where name = ${name}`;
+  return rows[0] ? Number(rows[0].size) : null;
+}
+
+/** Bytes [start, end] (inclusive) of a file, so a video seek doesn't pull the whole clip. */
+export async function neonReadFile(name: string, start = 0, end?: number): Promise<Buffer | null> {
+  const sql = await db();
+  const rows =
+    end === undefined
+      ? await sql`select encode(data, 'base64') as b64 from uploads where name = ${name}`
+      : await sql`select encode(substring(data from ${start + 1} for ${end - start + 1}), 'base64') as b64
+          from uploads where name = ${name}`;
   return rows[0] ? Buffer.from(rows[0].b64 as string, "base64") : null;
 }
 
