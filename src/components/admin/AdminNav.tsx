@@ -28,6 +28,7 @@ const GROUPS: Group[] = [
       { href: "/admin/orders", label: "Orders", icon: "orders", badge: "orders" },
       { href: "/admin/customers", label: "Customers", icon: "customers" },
       { href: "/admin/discounts", label: "Discounts", icon: "discounts" },
+      { href: "/admin/wheel", label: "Spin wheel", icon: "wheel" },
     ],
   },
   {

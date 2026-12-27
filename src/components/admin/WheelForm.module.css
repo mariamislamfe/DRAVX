@@ -1,0 +1,38 @@
+.rows {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: 1.1fr 0.8fr 1.4fr 0.9fr 0.9fr 44px;
+  gap: 8px;
+  align-items: end;
+}
+.row [data-off] {
+  opacity: 0.4;
+}
+.remove {
+  height: 44px;
+  color: var(--a-red);
+  font-size: 1.3rem;
+}
+.remove:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+@media (max-width: 900px) {
+  .row {
+    grid-template-columns: 1fr 1fr;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--a-line);
+  }
+  .row > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .remove {
+    grid-column: 1 / -1;
+    border: 1px solid var(--a-line);
+    border-radius: 7px;
+  }
+}

@@ -17,6 +17,7 @@ import {
   type PaymentMethod,
 } from "@/data/schema";
 import { readDB } from "./db";
+import { claimSpin, getSpin, isWheelCode, settleSpin, spinDiscount, spinProblem, type SpinRow } from "./wheel";
 import { resolveBostaPlace, storedBostaConfig } from "./bosta";
 import { adjustStock, getImage, soldOutFor, stockLeft, type Size } from "@/data/products";
 import type { CartLine } from "@/lib/store";
@@ -48,7 +49,7 @@ function cleanCustomer(c: Partial<Customer>): Customer | string {
  * Creates a cash-on-delivery order. Everything the browser sends is
  * re-checked here: prices come from the catalog, never from the cart.
  */
-export type DiscountCheck = { ok: true; code: string; amount: number; freeShipping: boolean; label: string } | { ok: false; error: string };
+export type DiscountCheck = { ok: true; code: string; amount: number; freeShipping: boolean; label: string } | { ok: false; error: string; /** used or expired: it will never work again */ dead?: boolean };
 
 /** Lets checkout preview a code. The order total is recomputed in placeOrder. */
 export async function checkDiscount(code: string, subtotal: number, shipping: number): Promise<DiscountCheck> {
@@ -56,7 +57,13 @@ export async function checkDiscount(code: string, subtotal: number, shipping: nu
   if (!c) return { ok: false, error: "Enter a code." };
   const db = await readDB();
   setCurrency(db.settings.brand?.currency);
-  const d = db.discounts.find((x) => x.code === c);
+  let d = db.discounts.find((x) => x.code === c);
+  if (!d && isWheelCode(c)) {
+    const won = await getSpin(c);
+    const problem = spinProblem(won);
+    if (problem) return { ok: false, error: problem, dead: true };
+    d = spinDiscount(won!);
+  }
   const sub = Number(subtotal) || 0;
   const problem = discountProblem(d, sub);
   if (problem === "MIN") return { ok: false, error: `Spend ${formatPrice(d!.minSubtotal)} or more to use this code.` };
@@ -109,8 +116,18 @@ export async function placeOrder(input: {
     }
   }
 
+  // a code from the spin wheel works for one order: take it first, give it back if no order comes out
+  const code = str(input.discountCode, 30).toUpperCase();
+  let won: SpinRow | undefined;
+  const settle = (order: string | null) =>
+    won && settleSpin(won.code, order).catch((e) => console.error("wheel code not settled", won!.code, order, e));
+
   try {
-    return await mutate((db): PlaceOrderResult => {
+    if (isWheelCode(code) && !(await readDB()).discounts.some((d) => d.code === code)) {
+      won = await claimSpin(code);
+      if (!won) return { ok: false, error: `${spinProblem(await getSpin(code)) ?? "That code isn't valid."} Remove it to continue.` };
+    }
+    const res = await mutate((db): PlaceOrderResult => {
       const items: OrderItem[] = [];
       for (const l of lines) {
         const qty = Math.floor(Number(l.qty));
@@ -211,9 +228,10 @@ export async function placeOrder(input: {
       if (!db.settings.payments?.[payment]?.enabled) return { ok: false, error: "That payment method isn't available. Please pick another." };
 
       let discount: Order["discount"];
-      const code = str(input.discountCode, 30).toUpperCase();
       if (code) {
-        const d = db.discounts.find((x) => x.code === code);
+        // belt and braces: a claim handed back after a lost reply must not discount a second order
+        if (won && db.orders.some((o) => o.discount?.code === code)) return { ok: false, error: "That code has already been used. Remove it to continue." };
+        const d = won ? spinDiscount(won) : db.discounts.find((x) => x.code === code);
         const problem = discountProblem(d, subtotal);
         if (problem || !d) return { ok: false, error: problem === "MIN" ? "Your bag is below the minimum for that code." : problem ?? "That code isn't valid." };
         // free shipping zeroes the fee instead of taking money off the items
@@ -262,7 +280,10 @@ export async function placeOrder(input: {
       db.notifications.length = Math.min(db.notifications.length, 300);
       return { ok: true, number: order.number, id: order.id };
     });
+    await settle(res.ok ? res.number : null);
+    return res;
   } catch (e) {
+    await settle(null);
     console.error("placeOrder failed", e);
     return { ok: false, error: "We couldn't place your order. Please try again." };
   }

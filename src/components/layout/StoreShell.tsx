@@ -8,6 +8,7 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CatalogProvider } from "@/lib/catalog";
 import { getCatalog } from "@/server/db";
 import { Suspense } from "react";
+import { WheelLauncher } from "@/components/wheel/WheelLauncher";
 import { MetaPixel } from "@/components/layout/MetaPixel";
 
 /** Storefront chrome. Loads the live catalog once per request. */
@@ -29,6 +30,7 @@ export async function StoreShell({ children }: { children: React.ReactNode }) {
         <Header />
         <MobileMenu />
         <CartDrawer />
+        {catalog.wheel && <WheelLauncher wheel={catalog.wheel} />}
         <main id="main">{children}</main>
         <Footer />
       </TransitionProvider>

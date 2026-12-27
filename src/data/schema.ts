@@ -3,6 +3,7 @@
  * data store (src/server/db.ts); the browser only ever sees the public parts.
  */
 import type { Product, Size } from "./products";
+import type { PublicWheel, WheelSettings } from "./wheel";
 
 export type Category = {
   id: string; // stable id, also used in URLs (?cat=)
@@ -450,6 +451,8 @@ export type DB = {
   orders: Order[];
   notifications: Notice[];
   discounts: Discount[];
+  /** Spin wheel. Not in `settings`: those reach the browser, and the chances must not. */
+  wheel?: WheelSettings;
   integrations: Record<string, IntegrationState>;
   /** Dashboard password set from Settings (scrypt hash). Server-only. */
   admin?: { hash: string; salt: string; changedAt: string };
@@ -463,6 +466,8 @@ export type Catalog = {
   categories: Category[];
   templates: CustomTemplate[];
   settings: Settings;
+  /** Set while the spin wheel is switched on. */
+  wheel?: PublicWheel;
   /** Checkout asks for governorate and area from Bosta's lists. */
   bostaPlaces?: boolean;
 };

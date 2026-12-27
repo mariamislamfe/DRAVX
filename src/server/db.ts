@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { SEED_PRODUCTS } from "@/data/products";
 import { DEFAULT_BRAND, DEFAULT_HOME, DEFAULT_PAYMENTS, INTRO_VIDEO, DEFAULT_SIZE_CHART, type Catalog, type CustomTemplate, type DB } from "@/data/schema";
 import { setCurrency } from "@/config/brand";
+import { DEFAULT_WHEEL, publicWheel } from "@/data/wheel";
 import { neonCreate, neonRead, neonWrite, neonEnabled } from "./neon";
 
 export const DATA_DIR = path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? path.join(process.cwd(), "data"));
@@ -53,6 +54,7 @@ function seed(): DB {
     orders: [],
     notifications: [],
     discounts: [],
+    wheel: structuredClone(DEFAULT_WHEEL),
     integrations: {},
   };
 }
@@ -126,6 +128,10 @@ function upgrade(db: DB): boolean {
   }
   if (!db.discounts) {
     db.discounts = [];
+    changed = true;
+  }
+  if (!db.wheel) {
+    db.wheel = structuredClone(DEFAULT_WHEEL);
     changed = true;
   }
   if (!db.integrations) {
@@ -344,6 +350,7 @@ export async function getCatalog(): Promise<Catalog> {
   const catIds = new Set(cats.map((c) => c.id));
   return {
     settings: db.settings,
+    wheel: publicWheel(db.wheel),
     categories: cats,
     products: db.products.filter((p) => p.active && catIds.has(p.categoryId)).sort((a, b) => a.rank - b.rank),
     templates: db.settings.customizerEnabled

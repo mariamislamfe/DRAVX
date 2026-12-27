@@ -6,6 +6,7 @@ import { useCart, useHydrated } from "@/lib/store";
 import { cartTotals } from "@/lib/cart";
 import { useCatalog, useText } from "@/lib/catalog";
 import { track } from "@/lib/pixel";
+import { retireSpin, savedSpin } from "@/lib/wheel";
 import { formatPrice } from "@/config/brand";
 import { checkDiscount, placeOrder, type DiscountCheck } from "@/server/placeOrder";
 import { deliveryCities, deliveryDistricts } from "@/server/places";
@@ -90,6 +91,22 @@ export function CheckoutView() {
     startCheck(async () => setPromo(await checkDiscount(code, subtotal, baseShipping)));
   };
 
+  // a code won on the spin wheel goes in by itself, once
+  const filled = useRef(false);
+  useEffect(() => {
+    if (filled.current || !hydrated || !resolved.length) return;
+    filled.current = true;
+    const won = savedSpin();
+    if (!won?.code || won.used) return;
+    const c = won.code;
+    startCheck(async () => {
+      const r = await checkDiscount(c, subtotal, baseShipping);
+      if (!r.ok && r.dead) return retireSpin(c);
+      setCode(c);
+      setPromo(r);
+    });
+  }, [hydrated, resolved, subtotal, baseShipping]);
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -106,6 +123,7 @@ export function CheckoutView() {
       const res = await placeOrder({ customer, lines, zoneId: (!usePlaces && zoneId) || undefined, payment, discountCode: applied?.code });
       if (res.ok) {
         track("Purchase", { value: total, currency, num_items: count, content_ids: resolved.map((l) => l.slug).filter(Boolean), content_type: "product" }, res.number);
+        if (applied) retireSpin(applied.code);
         clear();
         // the thank-you page reads the saved order, so a reload shows it again without a second Purchase
         router.replace(`/order/${res.id}`);

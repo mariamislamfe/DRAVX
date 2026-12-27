@@ -1,0 +1,167 @@
+/* tab on the page edge, clear of the hero's product tags and the add-to-bag bar */
+.launch {
+  position: fixed;
+  inset-inline-start: 0;
+  top: 58%;
+  z-index: 690;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-width: 44px;
+  padding: 14px 0;
+  background: var(--blue);
+  color: #fff;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+  animation: rise 0.5s var(--ease-out) both;
+}
+.launch span {
+  writing-mode: vertical-rl;
+}
+.launch svg {
+  transition: transform 0.6s var(--ease-out);
+}
+.launch:hover svg {
+  transform: rotate(120deg);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@media (max-width: 700px) {
+  .launch span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* popup */
+.dialog {
+  width: min(860px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.dialog[open] {
+  animation: rise 0.45s var(--ease-out) both;
+}
+.dialog::backdrop {
+  background: rgb(11 11 12 / 0.72);
+}
+.inner {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: clamp(16px, 3vw, 36px);
+  padding: clamp(18px, 3vw, 36px);
+}
+.close {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.stage {
+  min-width: 0;
+}
+.wheel {
+  width: 100%;
+  height: auto;
+}
+.wheel text {
+  font-family: var(--f-display), Impact, sans-serif;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.disc {
+  transform-origin: 0 0;
+  transform-box: view-box;
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.12, 0.75, 0.1, 1);
+  will-change: transform;
+}
+.side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.title {
+  font-size: clamp(2.1rem, 1.5rem + 2.6vw, 3.6rem);
+  overflow-wrap: anywhere;
+}
+.form,
+.form label {
+  display: grid;
+  gap: 8px;
+}
+.form label {
+  text-align: start;
+}
+.form input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  font-size: 16px; /* smaller makes iPhones zoom in */
+  background: #fff;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+}
+.code {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  border: 2px dashed var(--ink);
+  border-radius: var(--radius);
+}
+.code strong {
+  padding: 12px 14px;
+  font-family: var(--f-mono), monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+.code button {
+  min-height: 48px;
+  padding: 0 14px;
+  background: var(--ink);
+  color: var(--paper);
+  white-space: nowrap;
+}
+.next {
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.error {
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--crayon-orange) 18%, transparent);
+}
+
+@media (max-width: 700px) {
+  .inner {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .stage {
+    /* the wheel and the button both fit on a short phone */
+    width: min(100%, 46dvh);
+    margin-inline: auto;
+  }
+  .side {
+    text-align: center;
+  }
+}

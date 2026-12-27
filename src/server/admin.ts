@@ -29,6 +29,7 @@ import {
 } from "@/data/schema";
 import { INTEGRATIONS } from "@/data/integrations";
 import { TEXT_GROUPS } from "@/data/content";
+import { MAX_LABEL, MAX_SLICES, MIN_SLICES, type WheelSlice } from "@/data/wheel";
 import { isUploadUrl } from "./uploads";
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
@@ -531,6 +532,55 @@ export async function deleteDiscount(code: string) {
     db.discounts = db.discounts.filter((d) => d.code !== code);
   });
   revalidatePath("/admin", "layout");
+}
+
+/* ------------------------------------------------------------------ */
+/* Spin wheel                                                          */
+/* ------------------------------------------------------------------ */
+
+export async function saveWheel(_: unknown, form: FormData): Promise<{ saved?: boolean; error?: string }> {
+  await requireAdmin();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(form.get("slices") ?? "[]"));
+  } catch {
+    return { error: "Couldn't read the prizes. Reload and try again." };
+  }
+  if (!Array.isArray(raw) || raw.length < MIN_SLICES || raw.length > MAX_SLICES) return { error: `The wheel needs ${MIN_SLICES} to ${MAX_SLICES} slices.` };
+  const slices: WheelSlice[] = [];
+  for (const [i, r] of raw.entries()) {
+    const type = r?.type;
+    if (type !== "percent" && type !== "fixed" && type !== "free_shipping" && type !== "none") return { error: `Slice ${i + 1}: pick a prize type.` };
+    const priced = type === "percent" || type === "fixed";
+    const value = priced ? num(r.value, 0, type === "percent" ? 100 : 1e6) : 0;
+    if (priced && value <= 0) return { error: `Slice ${i + 1}: enter how much it takes off.` };
+    const id = str(r.id, 40);
+    slices.push({
+      id: /^[\w-]+$/.test(id) && !slices.some((s) => s.id === id) ? id : crypto.randomUUID(),
+      label: str(r.label, MAX_LABEL),
+      type,
+      value,
+      minSubtotal: type === "none" ? 0 : num(r.minSubtotal, 0, 1e7),
+      // every slice on show can really be won
+      weight: Math.round(num(r.weight, 1, 1000)),
+    });
+  }
+  const enabled = form.get("enabled") === "on";
+  if (enabled && slices.every((s) => s.type === "none")) return { error: "Add at least one real prize before turning the wheel on." };
+
+  await mutate((db) => {
+    db.wheel = {
+      enabled,
+      title: str(form.get("title"), 60),
+      text: str(form.get("text"), 200),
+      delay: Math.round(num(form.get("delay"), 0, 120)),
+      validDays: Math.round(num(form.get("validDays"), 1, 365)),
+      againDays: Math.round(num(form.get("againDays"), 1, 365)),
+      slices,
+    };
+  });
+  refresh();
+  return { saved: true };
 }
 
 /* ------------------------------------------------------------------ */
